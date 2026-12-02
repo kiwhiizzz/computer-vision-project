@@ -1,238 +1,127 @@
-# Computer-Vision-Project ( •.• )
-This is a project in which we use Google's MediaPipe hand landmark detection
-to detect a hand pose and play a video and audio clip of a meme (the skuba dance).
+# Hand Gesture Recognition with MediaPipe
 
-## Main Features
+A real-time computer vision demo that uses a webcam as an input device. When the app recognizes an upright closed fist, it plays the *Skuba Dance* clip and its accompanying audio while continuing to show the live camera feed.
 
-- **Detection of key points (Landmarks):** Identifies and tracks the 21 points of the hand in real time with high precision.
-- **Pose Recognition:** Analyzes finger positions in each video frame to classify a gesture.
-- **Interactive Playback:** When the correct pose is detected, a video and audio clip plays automatically.
+## How the app uses AI
 
-## Technologies Used
+Google's **MediaPipe Hands** runs pretrained machine learning models locally. It finds the palm and estimates 21 landmarks for each detected hand, including the positions of the fingertips and joints. The app uses the MediaPipe Solutions Python API (`mp.solutions.hands`) and tracks up to two hands. [MediaPipe Hands documentation](https://chuoling.github.io/mediapipe/solutions/hands.html)
 
-- [Python](https://www.python.org) - Primary language of the project.
-- [Git](https://git-scm.com) - Version control system.
-- [MediaPipe](https://google.github.io/mediapipe/) - Detection and tracking of key hand points (Hand Landmarker).
-- [OpenCV](https://opencv.org/) - Image processing and webcam capture.
-- [pygame](https://www.pygame.org/) - Audio playback for the reaction clip.
+The team's Python code turns the predicted landmarks into a gesture and uses that gesture to trigger playback. Google supplies the pretrained models. The project implements the webcam integration, gesture rule, and audiovisual response.
 
-## Prerequisites
-
-Before you begin, make sure you have installed:
-
-- Git
-- Visual Studio Code
-- Python 3.11 or 3.12 (MediaPipe does not yet support newer versions, like 3.13/3.14)
-
-## 🔧 Installing and use
-
-Follow the steps below to run the project:
-
-**1. Clone the repository**
-```bash
-git clone <your-repo-url>
-cd Computer_Vision_Proyect
-```
-
-**2. Create and activate a virtual environment**
-
-A virtual environment keeps this project's dependencies separate from the rest of your system — and makes sure everyone on the team runs the exact same setup.
-
-```bash
-py -3.11 -m venv venv
-```
-
-On Windows (PowerShell):
-```bash
-.\venv\Scripts\Activate.ps1
-```
-
-You'll know it worked when you see `(venv)` at the start of your terminal line.
-
-**3. Install the dependencies**
-
-```bash
-pip install -r requirements.txt
-```
-
-*(see [Generating requirements.txt](#generating-requirementstxt) below if this file doesn't exist yet)*
-
-**4. Add your reaction clip**
-
-Place your video file inside the `assets/` folder:
-
-```
-assets/
-└── funnyReaction.mp4
-```
-
-**5. Run the project**
-
-```bash
-python main.py
-```
-
-Press **ESC** to close the camera window and exit.
-
-## Project Structure
-
-```
-Computer_Vision_Proyect/
-├── assets/                 # videos, audio, images — non-code resources
-├── camera_detector.py      # camera capture + hand landmark detection
-├── gesture_analysis.py     # finger-state logic and gesture classification
-├── funny_reaction.py       # manages playback of the reaction video/audio
-├── main.py                 # connects everything together
-├── requirements.txt
-└── README.md
-```
-
-## How It Works
-
-The project runs a single loop: read a camera frame, look for a hand, check if that hand matches our target gesture, and trigger a reaction if it does. Visually:
+## How it works
 
 ```mermaid
 flowchart TD
-    A([Start]) --> B[Init camera, hand model<br/>and reaction object — once]
-    B --> C{{Main loop}}
-    C --> D[Read frame from camera]
-    D --> E{Frame OK?}
-    E -- No --> Z([End])
-    E -- Yes --> F[Detect hand landmarks<br/>camera_detector.py]
-    F --> G{Hand detected?}
-    G -- No --> L[Show frame]
-    G -- Yes --> H[Check finger states<br/>gesture_analysis.py]
-    H --> I{Matches target gesture?}
-    I -- Yes --> J[Start reaction, if not<br/>already playing — funny_reaction.py]
-    I -- No --> L
-    J --> K[Update reaction<br/>one frame/tick]
-    K --> L
-    L --> M{ESC pressed?}
-    M -- No --> C
-    M -- Yes --> N[Release camera<br/>and close windows]
-    N --> Z
+    Start(["Start"]) --> OpenCamera["Open the default webcam"]
+    OpenCamera --> CameraReady{"Webcam opened?"}
+    CameraReady -->|No| CameraError["Print camera error"]
+    CameraError --> End(["End"])
+    CameraReady -->|Yes| Setup["Initialize MediaPipe Hands and the reaction player"]
+
+    Setup --> Loop["Main loop"]
+    Loop --> ReadFrame["Read a webcam frame"]
+    ReadFrame --> FrameOK{"Frame received?"}
+    FrameOK -->|No| Cleanup["Release the webcam and close OpenCV windows"]
+    FrameOK -->|Yes| Prepare["Mirror the frame and convert BGR to RGB for inference"]
+    Prepare --> Infer["Estimate hand landmarks with MediaPipe"]
+    Infer --> HandsFound{"Any hands detected?"}
+    HandsFound -->|Yes| Draw["Draw landmarks and connections"]
+    Draw --> ShowHands["Show the camera preview"]
+    HandsFound -->|No| ShowEmpty["Show the camera preview"]
+    ShowHands --> Fingers["Check four finger positions for each detected hand"]
+    Fingers --> Fist{"Is either hand a fist?"}
+    Fist -->|Yes| Active{"Reaction already playing?"}
+    Active -->|No| Play["Open the reaction video and start MP3 playback"]
+
+    Active -->|Yes| Update["Update the reaction player"]
+    Play --> Update
+    Fist -->|No| Update
+    ShowEmpty --> Update
+    Update --> Playing{"Is the reaction playing?"}
+    Playing -->|Yes| ReadClip["Read one frame of the reaction video"]
+    ReadClip --> ClipFrame{"Video frame received?"}
+    ClipFrame -->|Yes| ShowClip["Show the frame in the reaction window"]
+    ClipFrame -->|No| StopClip["Release the video, close its window and reset the playback flag"]
+
+    Playing -->|No| Escape{"Esc pressed?"}
+    ShowClip --> Escape
+    StopClip --> Escape
+    Escape -->|No| Loop
+    Escape -->|Yes| Cleanup
+    Cleanup --> End
 ```
 
-> This diagram is a simplified view, kept intentionally general — feel free to extend it as new gestures or reactions are added.
+### Capture and hand tracking
 
-The sections below walk through the key piece of code in each file. The idea is that this README carries the *why*, so the source files themselves can stay lean and focused on the *what*.
+[`camera_detector.py`](camera_detector.py) opens the default webcam and configures MediaPipe to track up to two hands, with a detection and tracking confidence threshold of 0.5. [`main.py`](main.py) initializes the webcam and the model once before entering the frame loop. For each frame, it mirrors the image for the user, then calls the detector, which converts the frame from BGR to RGB before inference and draws the returned landmarks on the preview.
 
-### `camera_detector.py` — capturing frames and landmarks
+### From landmarks to a fist
 
-Camera and hand model are both expensive to set up, so each is initialized **once**, outside the loop:
+[`gesture_analysis.py`](gesture_analysis.py) compares the tip of each finger with its proximal interphalangeal joint (PIP), the middle joint of that finger.
 
-```python
-def start_cam():
-    cap = cv.VideoCapture(0)
-    if not cap.isOpened():
-        print("No se puede abrir la cámara")
-        exit()
-    return cap
-```
+| Finger | Tip landmark | PIP landmark |
+| --- | ---: | ---: |
+| Index | 8 | 6 |
+| Middle | 12 | 10 |
+| Ring | 16 | 14 |
+| Little | 20 | 18 |
 
-Each frame is then passed through MediaPipe, which returns both the drawn frame and the raw landmark coordinates — the two things the rest of the project needs:
+The image's vertical coordinate increases downwards. For example, if the index fingertip has `y = 0.30` and its PIP joint has `y = 0.45`, the tip appears above that joint and the rule marks the finger as extended. The app recognizes a fist when none of the four fingers is marked as extended. If two hands are visible, a fist from either hand can trigger the reaction.
 
-```python
-def landmarks_view(hands, frame):
-    rgb_frame = cv.cvtColor(frame, cv.COLOR_BGR2RGB)
-    result = hands.process(rgb_frame)
-    all_hand_landmarks = result.multi_hand_landmarks
+### Playback while tracking continues
 
-    if all_hand_landmarks:
-        for hand in all_hand_landmarks:
-            mp_drawing.draw_landmarks(frame, hand, mp_hands.HAND_CONNECTIONS)
+[`funny_reaction.py`](funny_reaction.py) uses OpenCV for the MP4 and pygame's mixer for the MP3. When the gesture matches and the player is idle, `main.py` starts the clip. On each loop iteration, the player reads up to one video frame and the app continues to update the webcam preview. The playback flag prevents the video from restarting on every frame while a fist is held and the clip is still playing.
 
-    return frame, all_hand_landmarks   # frame for display, landmarks for analysis
-```
+## Run it locally
 
-### `gesture_analysis.py` — measuring fingers, then deciding
-
-Measuring and deciding are kept separate on purpose: one function reports the state of each finger, and a different function interprets what that state means. New gestures can be added later without touching the measuring code.
-
-```python
-def finger_extended(hand_landmarks, i):
-    tip_y = hand_landmarks.landmark[i + 2].y
-    pip_y = hand_landmarks.landmark[i].y
-    return tip_y < pip_y   # smaller y = higher up in the image = extended
-```
-
-```python
-def is_fist(hand_landmarks):
-    states = fingers_posicion(hand_landmarks)
-    return not any(states)   # no finger extended = closed fist
-```
-
-### `funny_reaction.py` — a non-blocking playback state machine
-
-The video is read **one frame at a time**, in step with the main loop — never with its own `while`, which would freeze the camera feed while it plays:
-
-```python
-def update(self):
-    if not self.playing:
-        return
-
-    video_frame = get_frame(self.cap)
-    if video_frame is None:
-        self.stop()
-        return
-
-    cv.imshow('Funny', video_frame)
-```
-
-### `main.py` — orchestrating everything
-
-`main.py` doesn't contain any detection or playback logic itself — it just calls the right function from each module, in order, once per loop iteration:
-
-```python
-if gesture_selected(all_hand_landmarks):
-    if not reaction.playing:      # only start once, not every frame it's held
-        reaction.start()
-
-reaction.update()                 # always called, plays or does nothing
-```
-
-## Generating `requirements.txt`
-
-Once your `venv` is activated and all packages are installed, run:
+Use **64-bit Python 3.12**, Git, a webcam, and an audio output. The repository pins MediaPipe to `0.10.21` for the `mp.solutions.hands` API used here. The MP4 and MP3 are included in [`assets/`](assets/).
 
 ```bash
-pip freeze > requirements.txt
+git clone https://github.com/kiwhiizzz/computer-vision-project.git
+cd computer-vision-project
 ```
 
-Commit this file to the repo — it lets your teammate install the exact same versions with a single `pip install -r requirements.txt`, avoiding the classic "works on my machine" problem.
+On Linux:
 
-## What We Learned
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+```
 
-This project was built as a learning exercise, split between practicing Git/GitHub collaboration and getting hands-on with computer vision. Some of the concepts that clicked along the way:
+On Windows (PowerShell):
 
-- **Why `if __name__ == "__main__":` matters** — without it, importing a file from another module would trigger its whole program to run.
-- **Initialize once, loop many times** — resources like the camera or the MediaPipe model are expensive to set up, so they're created once outside the `while` loop, not on every frame.
-- **Never nest a blocking `while` inside a function called from your main loop** — it freezes everything else (the camera, in our case) until that inner loop finishes.
-- **Separate "measuring" from "deciding"** — `gesture_analysis.py` only measures finger positions; a separate function decides what gesture that means.
-- **MediaPipe has two different APIs** — the legacy `mp.solutions.hands` (simpler, what we used) and the newer Tasks API (`mediapipe.tasks`). Worth knowing which one a tutorial is using before copying code from it.
-- **MediaPipe doesn't support the newest Python versions right away** — we had to set up a `venv` with Python 3.11 after hitting `AttributeError: module 'mediapipe' has no attribute 'solutions'` on Python 3.14.
-- **OpenCV handles video, not audio** — adding sound required a separate library (`pygame.mixer`) running alongside it.
-- **Relative paths over absolute paths** — using `assets/video.mp4` instead of a full `C:/Users/...` path means the project actually runs on a teammate's machine too.
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
 
-## Git Workflow (Team Collaboration)
+From the project root, install the dependencies and start the app:
 
-- `main` always stays in a working state — no direct pushes.
-- One branch per task (e.g. `feature/gesture-analysis`, `feature/audio`).
-- Small, frequent commits with clear messages over one giant commit at the end.
-- Every Pull Request gets reviewed by the other teammate before merging.
+```bash
+python -m pip install -r requirements.txt
+python main.py
+```
 
-## Roadmap / Next Steps
+## Try the demo
 
-- [ ] Add audio playback for the reaction clip (`pygame.mixer`)
-- [ ] Support more gestures beyond the closed fist (e.g. peace sign)
-- [ ] Explore two-handed gestures using handedness (left/right) detection
-- [ ] Add a short demo GIF to this README
+1. Hold an open hand upright in front of the webcam. The app draws the hand landmarks.
+2. Close your fist with your knuckles pointing up. The reaction video opens and audio starts.
+3. Open your hand again. The app keeps playing the current clip and waits for a fist to trigger another one.
+4. Press **Esc** with an OpenCV window focused to exit.
 
-## Resources
+To check landmark tracking independently of audio and video playback, run `python camera_detector.py` from the project root. The standalone viewer shows the webcam feed and overlays the landmarks on detected hands.
 
-- [MediaPipe Hand Landmarker — official Python guide](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/python)
-- [OpenCV-Python official tutorials](https://docs.opencv.org/4.x/d6/d00/tutorial_py_root.html)
-- [Pro Git (free book)](https://git-scm.com/book/en/v2)
+## Current limitations
+
+- The gesture rule uses the image's vertical axis and skips the thumb. A rotated hand can produce a false trigger or a missed detection.
+- The app checks the pose on every frame. Holding the fist through the end of playback can trigger the clip again.
+- The video advances at the rate of the camera loop and the audio uses a separate player. Their timing can drift.
+
+## What we learned
+
+- Use landmark coordinates as inputs to application logic. The detector estimates where hand features are, and the gesture rule gives those coordinates meaning for this demo.
+- Keep the model and camera alive across frames. Initializing them once lets the main loop focus on processing each incoming frame.
+- Keep playback in the frame loop. Advancing the video one frame at a time lets the app continue updating the webcam while the reaction plays.
 
 ## Authors
 
